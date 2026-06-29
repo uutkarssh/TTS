@@ -1,0 +1,46 @@
+# =====================================================================
+# docker-compose.yml — GPU passthrough for the bilingual TTS service
+# =====================================================================
+services:
+  tts:
+    build: .
+    image: bilingual-tts:latest
+    container_name: bilingual-tts
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      TTS_MODEL_PATH: ${TTS_MODEL_PATH:-tts_models/multilingual/multi-dataset/xtts_v2}
+      TTS_DEVICE: cuda
+      TTS_BACKEND: ${TTS_BACKEND:-xtts_v2}
+      TTS_MAX_TEXT: "5000"
+      TTS_MAX_UPLOAD_MB: "25"
+      # Optional W&B
+      WANDB_MODE: ${WANDB_MODE:-disabled}
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+    volumes:
+      # Persist cloned-voice uploads
+      - ./data/cloned_voices:/app/data/cloned_voices
+      # Cache HuggingFace / Coqui model downloads between restarts
+      - hf_cache:/root/.cache/huggingface
+      - coqui_cache:/root/.local/share/tts
+      # Mount a local fine-tuned checkpoint, if available
+      - ./checkpoints:/app/checkpoints:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  hf_cache:
+  coqui_cache:
